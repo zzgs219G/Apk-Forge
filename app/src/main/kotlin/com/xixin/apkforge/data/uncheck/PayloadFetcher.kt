@@ -54,14 +54,27 @@ class PayloadFetcher(private val context: Context) {
      * @param forceRefresh 忽略缓存强制重下
      */
     fun acquire(forceRefresh: Boolean = false): Fetched {
-        if (!forceRefresh) {
-            cachedOrNull()?.let { return Fetched(it, fromCache = true) }
-        }
+        val cached = if (forceRefresh) null else cachedOrNull()
 
         Log.i(TAG, "开始拉取索引: $BASE/$INDEX")
-        val indexText = httpGetText("$BASE/$INDEX")
-        val index = UncheckPayload.parseIndex(indexText)
+        val indexText: String
+        val index: UncheckPayload.Index
+        try {
+            indexText = httpGetText("$BASE/$INDEX")
+            index = UncheckPayload.parseIndex(indexText)
+        } catch (e: Exception) {
+            // 离线 / 索引不可用时回退本地缓存；没有缓存才把异常抛给 UI
+            if (cached != null) {
+                Log.w(TAG, "拉取索引失败，回退本地缓存 v${cached.version}：${e.message}")
+                return Fetched(cached, fromCache = true)
+            }
+            throw e
+        }
         Log.i(TAG, "索引版本 ${index.version}，文件 ${index.files.keys}")
+        if (cached != null && cached.version == index.version) {
+            Log.i(TAG, "本地缓存已是最新 v${index.version}")
+            return Fetched(cached, fromCache = true)
+        }
 
         val dir = File(root, index.version)
 
